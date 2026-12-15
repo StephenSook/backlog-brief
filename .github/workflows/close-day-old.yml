@@ -1,0 +1,46 @@
+# Pull requests from the Before It Breaks app are examples. The app opens at most 20 at a time
+# in this repository, so this job closes each one after a day and the next person can open one.
+# A closed request still shows its repair and its receipt.
+name: close day-old example requests
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: close-day-old
+  cancel-in-progress: false
+
+jobs:
+  close:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Close requests from the app that are more than a day old
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$(date -u +%Y%m%d)" -gt 20270215 ]; then
+            echo "Retired after 15 February 2027. Nothing closed."
+            exit 0
+          fi
+          cutoff=$(date -u -d '24 hours ago' +%s)
+          gh pr list -R "$GITHUB_REPOSITORY" --state open --author "app/before-it-breaks" --limit 100 \
+            --json number,createdAt --jq '.[] | "\(.number) \(.createdAt)"' > open.txt
+          echo "Open requests from the app: $(wc -l < open.txt)"
+          closed=0
+          while read -r number created; do
+            [ -n "$number" ] || continue
+            if [ "$(date -u -d "$created" +%s)" -lt "$cutoff" ]; then
+              gh pr close "$number" -R "$GITHUB_REPOSITORY" \
+                --comment "Closed after one day, so the example has room for the next person. The repair and the receipt above still check."
+              closed=$((closed + 1))
+            fi
+          done < open.txt
+          echo "Closed: $closed"
